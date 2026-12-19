@@ -1,0 +1,190 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮目</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#19474c,#081e28 75%);color:ivory;font:15px system-ui;display:grid;place-items:center;min-height:100vh}
+main{width:min(92vw,56vh,510px);text-align:center;padding:16px 0}
+h1{font:32px serif;letter-spacing:.25em;margin:0}small{color:#8cdacc;letter-spacing:.35em;font:11px monospace}
+section,footer{display:flex;align-items:center;justify-content:space-between;margin:15px 0}
+b{font: bold 26px monospace}button{color:inherit;background:#ffffff0d;border:1px solid #ffffff44;border-radius:22px;padding:9px 14px;cursor:pointer;touch-action:manipulation}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:1px;background:#12565b;border:5px solid #12565b;border-radius:10px;overflow:hidden;box-shadow:0 12px 35px #0004}
+#board button{aspect-ratio:1;background:#308c84;border:0;border-radius:0;padding:0;display:grid;place-items:center}
+#board .reef{background:#16434b;color:#87c9bd;font-size:20px}
+i{width:81%;height:81%;border-radius:50%;box-shadow:0 3px 4px #0006;background:radial-gradient(circle at 34% 22%,#445061,#101826 65%)}
+.white{background:radial-gradient(circle at 34% 22%,white,#efe6cc 75%)}.hint{width:21%;height:21%;background:#ffdb85;box-shadow:none}
+p{color:#ffdc93}details{color:#aed3cf;font-size:13px;line-height:1.8;text-align:left}summary{cursor:pointer}
+@media(orientation:landscape) and (max-height:550px){main{width:85vh}}
+.drop{animation:drop 260ms ease-out both}
+@keyframes drop{
+ 0%{opacity:0;transform:translateY(-30%) scale(1.32)}
+ 46%{opacity:1;transform:scale(1.09,.88)}
+ 72%{transform:translateY(-6%) scale(.98,1.04)}
+ 100%{transform:none}
+}
+.flip{position:relative;animation:flip 350ms ease-in-out var(--delay) both}
+.flip::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 34% 22%,white,#efe6cc 75%);animation:face 350ms steps(1,end) var(--delay) both}
+.flip.white::before{background:radial-gradient(circle at 34% 22%,#445061,#101826 65%)}
+@keyframes face{0%{opacity:1}50%,100%{opacity:0}}
+@keyframes flip{
+ 0%{transform:perspective(260px) rotate3d(var(--axis),0deg)}
+ 50%{transform:translateY(-14%) perspective(260px) rotate3d(var(--axis),90deg) scale(1.12);box-shadow:0 0 0 2px #ddcaa2}
+ 50.01%{transform:translateY(-14%) perspective(260px) rotate3d(var(--axis),-90deg) scale(1.12)}
+ 100%{transform:perspective(260px) rotate3d(var(--axis),0deg)}
+}
+#difficulty{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:#bce6db}
+#difficulty[hidden]{display:none}
+select{background:#174349;color:ivory;border:1px solid #80cbbc;border-radius:12px;padding:8px 12px;font:inherit}
+</style>
+<main><h1>潮目</h1><small>SHIOME</small>
+<section><span id="who"></span><b id="score"></b><span id="other"></span></section>
+<div id="board"></div><p id="statusText" aria-live="polite"></p>
+<audio id="music" loop preload="auto" src="shine.wav"></audio>
+<label id="difficulty">CPUの強さ
+<select id="level">
+<option value="easy">やさしい</option>
+<option value="normal">ふつう</option>
+<option value="hard">つよい</option>
+</select></label>
+<footer style="flex-wrap:wrap;gap:5px"><button id="sound" style="padding:9px" aria-pressed="true">♪ ON</button><button id="mode"></button><button id="reset">最初から</button></footer>
+<details><summary>遊び方</summary>黒が先手です。金色の点をタップして、縦・横・斜めに挟んだ相手の石を裏返します。◇ は岩礁で、石を置いたり挟んだりできません。打てないときは自動パス。双方が打てなくなると、石の多い方が勝ちです。対戦モードを切り替えると新しい対局が始まります。</details></main>
+<script>
+const el=id=>document.getElementById(id)
+let cells,turn,cpu=true,timer,ended
+const music=el('music'),sound=el('sound')
+let enabled=true,activated=false
+function syncMusic(){
+ if(!enabled||!activated||document.hidden||ended){
+  music.pause()
+  return
+ }
+ if(music.paused)music.play().catch(error=>{
+  if(error.name!=='AbortError'){
+   enabled=false
+   updateSound()
+  }
+ })
+}
+function updateSound(){
+ sound.textContent=enabled?'♪ ON':'♪ OFF'
+ sound.setAttribute('aria-pressed',String(enabled))
+ syncMusic()
+}
+sound.onclick=()=>{
+ activated=true
+ enabled=!enabled
+ updateSound()
+}
+document.addEventListener('visibilitychange',syncMusic)
+function start(){
+ clearTimeout(timer)
+ cells=Array(64).fill(0)
+ for(const n of [10,22,41,53]) cells[n]=2
+ cells[27]=cells[36]=-1
+ cells[28]=cells[35]=turn=1
+ ended=false
+ syncMusic()
+ render()
+}
+function flips(n,t){
+ if(cells[n])return []
+ const result=[]
+ for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+  if(!dx&&!dy)continue
+  const line=[]
+  for(let x=n%8+dx,y=(n>>3)+dy;x>=0&&x<8&&y>=0&&y<8;x+=dx,y+=dy){
+   const k=x+y*8
+   if(cells[k]===t)result.push(...line)
+   if(cells[k]!==-t)break
+   line.push(k)
+  }
+ }
+ return result
+}
+function moves(){return cells.map((_,n)=>n).filter(n=>flips(n,turn).length)}
+function play(n){
+ const f=flips(n,turn)
+ if(ended||!f.length)return
+ for(const k of [n,...f])cells[k]=turn
+ turn=-turn
+ let message=''
+ if(!moves().length){
+  message=(turn===1?'黒':'白')+'はパス ・ '
+  turn=-turn
+  ended=!moves().length
+ }
+ const finish=()=>{
+  if(ended)syncMusic()
+  render(message)
+ }
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return finish()
+ const squares=el('board').children
+ for(const square of squares){
+  square.disabled=true
+  square.querySelector('.hint')?.remove()
+ }
+ el('statusText').textContent=(cells[n]===1?'黒':'白')+' ・ '+f.length+'枚返します'
+ const color=cells[n]===1?'':'white'
+ squares[n].innerHTML='<i class="drop '+color+'"></i>'
+ let last=0
+ for(const k of f){
+  const dx=k%8-n%8,dy=(k>>3)-(n>>3)
+  const delay=120+65*(Math.max(Math.abs(dx),Math.abs(dy))-1)
+  const disk=squares[k].firstElementChild
+  disk.style.setProperty('--axis',[-dy,dx,0].join(','))
+  disk.style.setProperty('--delay',delay+'ms')
+  disk.className='flip '+color
+  last=Math.max(last,delay)
+ }
+ timer=setTimeout(finish,last+380)
+}
+function chooseMove(options,level){
+ const randomMove=list=>list[Math.floor(Math.random()*list.length)]
+ if(level==='normal')return randomMove(options)
+ const corners=[0,7,56,63]
+ const value=n=>flips(n,turn).length+(corners.includes(n)?50:0)
+ if(level==='hard')return options.slice().sort((a,b)=>value(b)-value(a))[0]
+ // Prefer moves that give the player a corner or a large capture.
+ const scores=options.map(n=>{
+  const captured=flips(n,turn)
+  cells[n]=turn
+  for(const k of captured)cells[k]=turn
+  let bestReply=0
+  for(let k=0;k<64;k++){
+   const count=flips(k,-turn).length
+   if(count)bestReply=Math.max(bestReply,count+(corners.includes(k)?30:0))
+  }
+  cells[n]=0
+  for(const k of captured)cells[k]=-turn
+  return bestReply-value(n)
+ })
+ const best=Math.max(...scores)
+ return randomMove(options.filter((_,i)=>scores[i]===best))
+}
+function render(message=''){
+ const options=moves(),thinking=cpu&&turn===-1&&!ended
+ const black=cells.filter(v=>v===1).length,white=cells.filter(v=>v===-1).length
+ el('score').textContent=black+' : '+white
+ el('who').textContent=cpu?'● あなた':'● 黒'
+ el('other').textContent=cpu?'CPU ○':'白 ○'
+ el('difficulty').hidden=!cpu
+ el('mode').textContent=cpu?'2人対戦に切替':'CPU戦に切替'
+ el('statusText').textContent=ended?(black===white?'引き分け':(black>white?'黒':'白')+'の勝ち！'):message+(thinking?'CPUが考え中…':turn===1?'黒の番です':'白の番です')
+ const board=el('board')
+ board.textContent=''
+ cells.forEach((v,n)=>{
+  const btn=document.createElement('button')
+  btn.disabled=thinking||!options.includes(n)
+  btn.setAttribute('aria-label','ABCDEFGH'[n%8]+(1+(n>>3))+({1:'黒','-1':'白',2:'岩礁'}[v]||''))
+  if(v===2){btn.className='reef';btn.textContent='◇'}
+  else if(v||!btn.disabled)btn.innerHTML='<i class="'+(v===1?'black':v?'white':'hint')+'"></i>'
+  btn.onclick=()=>{activated=true;play(n);syncMusic()}
+  board.appendChild(btn)
+ })
+ if(thinking)timer=setTimeout(()=>{
+  play(chooseMove(options,el('level').value))
+ },480)
+}
+el('mode').onclick=()=>{cpu=!cpu;start()}
+el('reset').onclick=start
+start()
+</script></html>
